@@ -363,7 +363,7 @@ function stepPeriod(dir) {
   } else {
     state.focusDate = addMonthsYmd(state.focusDate, dir);
   }
-  state.shouldAutoScroll = false;
+  state.shouldAutoScroll = true;
   render();
 }
 
@@ -454,6 +454,9 @@ function renderTimelineView() {
     bodyHtml = buildMonthViewHtml(datedTasks, state.focusDate);
   }
 
+  const preserveScroll = !state.shouldAutoScroll && (state.range === "day" || state.range === "week");
+  const savedScroll = preserveScroll ? captureTimelineScroll() : null;
+
   $main.innerHTML = `
     <section class="timeline-section">
       ${errorInline}
@@ -483,30 +486,61 @@ function renderTimelineView() {
   `;
 
   if (state.shouldAutoScroll && (state.range === "day" || state.range === "week")) {
-    autoScrollTimeline(datedTasks);
+    autoScrollTimeline();
     state.shouldAutoScroll = false;
+  } else if (savedScroll) {
+    restoreTimelineScroll(savedScroll);
   }
 }
 
-function autoScrollTimeline(datedTasks) {
+function getTimelineScrollers() {
+  return {
+    v: $main.querySelector(".calendar-vscroll") || $main.querySelector(".time-scroll"),
+    h: $main.querySelector(".week-scroll-x"),
+  };
+}
+
+function captureTimelineScroll() {
+  const { v, h } = getTimelineScrollers();
+  return {
+    top: v ? v.scrollTop : null,
+    left: h ? h.scrollLeft : null,
+  };
+}
+
+function restoreTimelineScroll(saved) {
+  const { v, h } = getTimelineScrollers();
+  if (v && saved.top != null) v.scrollTop = saved.top;
+  if (h && saved.left != null) h.scrollLeft = saved.left;
+}
+
+function autoScrollTimeline() {
   const scroller = $main.querySelector(".calendar-vscroll") || $main.querySelector(".time-scroll");
   if (!scroller) return;
-  const targetDays = state.range === "day" ? [state.focusDate] : getWeekYmds(state.focusDate);
-  let earliestMin = 7 * 60; // 預設 07:00
-  for (const d of targetDays) {
-    for (const task of datedTasks) {
-      const seg = clipTimedTaskToDay(task, d);
-      if (seg && seg.startMin < earliestMin && seg.startMin > 0) {
-        earliestMin = seg.startMin;
-      }
-    }
-  }
-  const targetPx = Math.max(0, (earliestMin / 60) * HOUR_HEIGHT - 18);
+  const today = getTaipeiTodayYmd();
+  const weekYmds = state.range === "week" ? getWeekYmds(state.focusDate) : [];
+  const showNow =
+    (state.range === "day" && state.focusDate === today) ||
+    (state.range === "week" && weekYmds.includes(today));
+  const targetMin = showNow ? getTaipeiNowMinutes() : 8 * 60;
+  const targetPx = Math.max(0, (targetMin / 60) * HOUR_HEIGHT - 18);
   const sticky = scroller.querySelector(".week-sticky-head, .allday-strip");
   const grid = scroller.querySelector("[data-drag-grid]");
   const stickyH = sticky ? sticky.offsetHeight : 0;
   const gridTop = grid ? grid.offsetTop : stickyH;
   scroller.scrollTop = Math.max(0, gridTop + targetPx - stickyH);
+
+  if (state.range === "week") {
+    const h = $main.querySelector(".week-scroll-x");
+    const todayCol = $main.querySelector(`.week-time-grid [data-day-col="${today}"]`);
+    if (h && todayCol) {
+      const area = h.getBoundingClientRect();
+      const col = todayCol.getBoundingClientRect();
+      if (col.left < area.left || col.right > area.right) {
+        h.scrollLeft += col.left - area.left - 8;
+      }
+    }
+  }
 }
 
 function buildOverlapBannerHtml(overlapClusters, showDayLabel) {
