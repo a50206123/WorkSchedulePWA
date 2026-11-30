@@ -1,4 +1,4 @@
-const CACHE = "notion-planner-shell-v1.0.6";
+const CACHE = "notion-planner-shell-v1.0.7";
 const SHELL = [
   "./",
   "./index.html",

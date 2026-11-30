@@ -494,10 +494,8 @@ function renderTimelineView() {
 }
 
 function getTimelineScrollers() {
-  return {
-    v: $main.querySelector(".calendar-vscroll") || $main.querySelector(".time-scroll"),
-    h: $main.querySelector(".week-scroll-x"),
-  };
+  const v = $main.querySelector(".calendar-vscroll") || $main.querySelector(".time-scroll");
+  return { v, h: v };
 }
 
 function captureTimelineScroll() {
@@ -531,13 +529,15 @@ function autoScrollTimeline() {
   scroller.scrollTop = Math.max(0, gridTop + targetPx - stickyH);
 
   if (state.range === "week") {
-    const h = $main.querySelector(".week-scroll-x");
     const todayCol = $main.querySelector(`.week-time-grid [data-day-col="${today}"]`);
-    if (h && todayCol) {
-      const area = h.getBoundingClientRect();
+    if (todayCol) {
+      const area = scroller.getBoundingClientRect();
       const col = todayCol.getBoundingClientRect();
-      if (col.left < area.left || col.right > area.right) {
-        h.scrollLeft += col.left - area.left - 8;
+      const gutter = scroller.querySelector(".week-time-grid .time-gutter, .week-corner");
+      const gutterW = gutter ? gutter.getBoundingClientRect().width : 0;
+      const leftEdge = area.left + gutterW;
+      if (col.left < leftEdge || col.right > area.right) {
+        scroller.scrollLeft += col.left - leftEdge - 8;
       }
     }
   }
@@ -803,30 +803,28 @@ function buildWeekViewHtml(datedTasks, weekYmds) {
     ${buildOverlapBannerHtml(allOverlapClusters, true)}
     ${allDayNotice}
     <div class="calendar-card week-view">
-      <div class="week-scroll-x">
+      <div class="calendar-vscroll time-scroll">
         <div class="week-frame">
-          <div class="calendar-vscroll time-scroll">
           <div class="week-sticky-head">
-          <div class="week-header">
-            <div class="week-corner">時間</div>
-            ${headerCells}
-          </div>
+            <div class="week-header">
+              <div class="week-corner">時間</div>
+              ${headerCells}
+            </div>
 
-          <div class="week-allday-row">
-            <div class="week-allday-label">整天</div>
-            <div class="week-allday-area" data-week-allday-area>
-              <div class="week-allday-bg">${allDayBgCells}</div>
-              <div class="week-allday-bars" style="min-height:${Math.max(1, allDayLayout.laneCount) * 27 + 8}px;">
-                ${allDayBarsHtml}
+            <div class="week-allday-row">
+              <div class="week-allday-label">整天</div>
+              <div class="week-allday-area" data-week-allday-area>
+                <div class="week-allday-bg">${allDayBgCells}</div>
+                <div class="week-allday-bars" style="min-height:${Math.max(1, allDayLayout.laneCount) * 27 + 8}px;">
+                  ${allDayBarsHtml}
+                </div>
               </div>
             </div>
           </div>
-          </div>
 
-            <div class="week-time-grid" data-drag-grid="week" data-week-start="${weekYmds[0]}">
-              ${buildHourGutterHtml()}
-              ${dayColumnsHtml}
-            </div>
+          <div class="week-time-grid" data-drag-grid="week" data-week-start="${weekYmds[0]}">
+            ${buildHourGutterHtml()}
+            ${dayColumnsHtml}
           </div>
         </div>
       </div>
