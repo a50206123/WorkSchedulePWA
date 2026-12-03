@@ -566,8 +566,10 @@ button {
   padding: 4px 10px;
   border-radius: var(--radius-sm);
   cursor: grab;
-  touch-action: none;
+  touch-action: manipulation;
   user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
   border: 1px solid var(--border);
   border-left: 3px solid var(--status-color, var(--accent));
   background: var(--surface);
@@ -724,7 +726,9 @@ button {
   overflow: hidden;
   cursor: grab;
   user-select: none;
-  touch-action: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
   box-shadow: 0 1px 3px rgba(28, 25, 23, 0.08);
   transition: box-shadow 0.12s, border-color 0.12s;
   z-index: 5;
@@ -767,12 +771,32 @@ button {
 }
 
 .event-block.is-dragging,
-.event-block.is-resizing {
+.event-block.is-resizing,
+.event-block.is-drag-armed {
   z-index: 30;
   cursor: grabbing;
   box-shadow: var(--shadow-lg);
   opacity: 0.92;
   border-color: var(--accent);
+  touch-action: none;
+}
+
+.event-block.is-drag-armed:not(.is-dragging):not(.is-resizing) {
+  transform: scale(1.04);
+  transform-origin: center center;
+}
+
+body.is-task-dragging {
+  touch-action: none;
+  -webkit-user-select: none;
+  user-select: none;
+  -webkit-touch-callout: none;
+}
+
+body.is-task-dragging .calendar-vscroll,
+body.is-task-dragging .time-scroll,
+body.is-task-dragging .week-scroll-x {
+  overscroll-behavior: none;
 }
 
 .event-block-head {
@@ -857,6 +881,10 @@ button {
   display: flex;
   align-items: center;
   justify-content: center;
+  touch-action: manipulation;
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
 }
 
 .resize-handle::after {
@@ -1041,7 +1069,9 @@ button {
   white-space: nowrap;
   cursor: grab;
   user-select: none;
-  touch-action: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
   box-shadow: 0 1px 2px rgba(28, 25, 23, 0.06);
 }
 
@@ -1092,6 +1122,21 @@ button {
 .allday-chip.is-dragging,
 .allday-bar.is-dragging {
   opacity: 0.55;
+}
+
+.allday-chip.is-drag-armed,
+.allday-bar.is-drag-armed {
+  z-index: 30;
+  box-shadow: var(--shadow-lg);
+  border-color: var(--accent);
+  touch-action: none;
+}
+
+.allday-chip.is-drag-armed:not(.is-dragging),
+.allday-bar.is-drag-armed:not(.is-dragging) {
+  transform: scale(1.04);
+  transform-origin: center center;
+  opacity: 1;
 }
 
 /* ===== 月視圖 ===== */

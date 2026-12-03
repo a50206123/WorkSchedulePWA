@@ -46,6 +46,10 @@ const STORAGE = {
 };
 
 const HOUR_HEIGHT = 52;
+const LONG_PRESS_MS = 500;
+const TOUCH_HOLD_SLOP_PX = 8;
+const MOUSE_DRAG_SLOP_PX = 6;
+const TOUCH_DRAG_SCALE = 1.04;
 const STATUS_ORDER = ["事件", "待辦", "等待中", "進行中", "完成"];
 const STATUS_COLORS = {
   事件: "#dc2626",
@@ -1709,8 +1713,85 @@ function hitTimeGrid(x, y) {
   return { ymd, minutes, el: grid };
 }
 
+function isTouchLikePointer(e) {
+  return e.pointerType === "touch" || e.pointerType === "pen";
+}
+
+function dragVisualEl(drag) {
+  return drag.block || drag.bar || null;
+}
+
+function applyDragVisual(el, tx, ty, drag) {
+  if (!el) return;
+  const scale = drag.pointerType !== "mouse" ? TOUCH_DRAG_SCALE : 1;
+  el.style.transform =
+    scale === 1 ? `translate(${tx}px, ${ty}px)` : `translate(${tx}px, ${ty}px) scale(${scale})`;
+}
+
+function hapticArmed() {
+  try {
+    navigator.vibrate?.(15);
+  } catch {
+    /* 部分瀏覽器在未授權時會丟錯，略過即可 */
+  }
+}
+
+function preventTouchScroll(e) {
+  e.preventDefault();
+}
+
+function armActiveDrag() {
+  if (!activeDrag || activeDrag.armed) return;
+  activeDrag.armed = true;
+  const el = dragVisualEl(activeDrag);
+  if (el) {
+    el.classList.add("is-drag-armed");
+    if (activeDrag.pointerType !== "mouse") {
+      el.style.transform = `scale(${TOUCH_DRAG_SCALE})`;
+    }
+    el.setPointerCapture?.(activeDrag.pointerId);
+  }
+  document.body.classList.add("is-task-dragging");
+  window.addEventListener("touchmove", preventTouchScroll, { passive: false });
+  hapticArmed();
+}
+
+function clearHoldTimer() {
+  if (activeDrag?.holdTimer != null) {
+    clearTimeout(activeDrag.holdTimer);
+    activeDrag.holdTimer = null;
+  }
+}
+
 function startPointerInteraction(e) {
   if (e.button !== 0 && e.pointerType === "mouse") return;
+  if (activeDrag) return;
+
+  const touchLike = isTouchLikePointer(e);
+
+  const beginTracking = (drag) => {
+    drag.pointerType = e.pointerType;
+    drag.pointerId = e.pointerId;
+    drag.armed = !touchLike;
+    drag.moved = false;
+    drag.holdTimer = null;
+    activeDrag = drag;
+
+    window.addEventListener("pointermove", onPointerMove);
+    window.addEventListener("pointerup", onPointerUp);
+    window.addEventListener("pointercancel", onPointerCancel);
+
+    if (touchLike) {
+      drag.holdTimer = setTimeout(() => {
+        if (!activeDrag || activeDrag !== drag || activeDrag.moved) return;
+        drag.holdTimer = null;
+        armActiveDrag();
+      }, LONG_PRESS_MS);
+    } else {
+      const el = dragVisualEl(drag);
+      el?.setPointerCapture?.(e.pointerId);
+    }
+  };
 
   // 1. 調整結束時間手把
   const resizeEl = e.target.closest("[data-resize-task]");
@@ -1721,26 +1802,23 @@ function startPointerInteraction(e) {
     const task = state.tasks.find((t) => t.id === taskId);
     if (!task || !block) return;
 
-    e.preventDefault();
-    e.stopPropagation();
+    if (!touchLike) {
+      e.preventDefault();
+      e.stopPropagation();
+    }
 
-    activeDrag = {
+    beginTracking({
       kind: "resize",
-      pointerId: e.pointerId,
       taskId,
       task,
       dayYmd,
       block,
+      startX: e.clientX,
       startY: e.clientY,
       origStartMin: Number(block.dataset.startMin),
       origEndMin: Number(block.dataset.endMin),
       currentEndMin: Number(block.dataset.endMin),
-      moved: false,
-    };
-    block.setPointerCapture?.(e.pointerId);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
+    });
     return;
   }
 
@@ -1757,10 +1835,9 @@ function startPointerInteraction(e) {
     const colEl = blockEl.closest(".day-column");
     const colWidth = colEl ? colEl.getBoundingClientRect().width : 0;
 
-    activeDrag = {
+    beginTracking({
       kind: "move-timed",
       mode,
-      pointerId: e.pointerId,
       taskId,
       task,
       dayYmd,
@@ -1774,12 +1851,7 @@ function startPointerInteraction(e) {
       deltaMin: 0,
       convertTo: null,
       dropYmd: null,
-      moved: false,
-    };
-    blockEl.setPointerCapture?.(e.pointerId);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
+    });
     return;
   }
 
@@ -1795,10 +1867,9 @@ function startPointerInteraction(e) {
     const mode = weekArea ? "week" : "day";
     const colWidth = weekArea ? weekArea.getBoundingClientRect().width / 7 : 0;
 
-    activeDrag = {
+    beginTracking({
       kind: "move-allday",
       mode,
-      pointerId: e.pointerId,
       taskId,
       task,
       bar: allDayBar,
@@ -1810,23 +1881,28 @@ function startPointerInteraction(e) {
       convertTo: null,
       dropYmd: null,
       dropStartMin: 0,
-      moved: false,
-    };
-    allDayBar.setPointerCapture?.(e.pointerId);
-    window.addEventListener("pointermove", onPointerMove);
-    window.addEventListener("pointerup", onPointerUp);
-    window.addEventListener("pointercancel", onPointerCancel);
+    });
   }
 }
 
 function onPointerMove(e) {
   if (!activeDrag) return;
+  if (e.pointerId !== activeDrag.pointerId) return;
 
   const dx = e.clientX - (activeDrag.startX ?? e.clientX);
   const dy = e.clientY - (activeDrag.startY ?? e.clientY);
+  const dist = Math.hypot(dx, dy);
+
+  if (!activeDrag.armed) {
+    if (dist > TOUCH_HOLD_SLOP_PX) {
+      clearHoldTimer();
+      cleanupDragListeners();
+    }
+    return;
+  }
 
   if (!activeDrag.moved) {
-    if (Math.hypot(dx, dy) < 6) return;
+    if (activeDrag.pointerType === "mouse" && dist < MOUSE_DRAG_SLOP_PX) return;
     activeDrag.moved = true;
     if (activeDrag.kind === "resize") {
       activeDrag.block.classList.add("is-resizing");
@@ -1863,7 +1939,7 @@ function onPointerMove(e) {
       activeDrag.convertTo = "allday";
       activeDrag.dropYmd = allDayHit.ymd;
       allDayHit.el?.classList.add("is-drop-target");
-      activeDrag.block.style.transform = `translate(${dx}px, ${dy}px)`;
+      applyDragVisual(activeDrag.block, dx, dy, activeDrag);
       showDragTooltip(e.clientX, e.clientY, `改為整天行程（${formatShortMd(allDayHit.ymd)}）`);
       return;
     }
@@ -1881,7 +1957,7 @@ function onPointerMove(e) {
 
     const translateY = (snappedDeltaMin / 60) * HOUR_HEIGHT;
     const translateX = deltaDays * activeDrag.colWidth;
-    activeDrag.block.style.transform = `translate(${translateX}px, ${translateY}px)`;
+    applyDragVisual(activeDrag.block, translateX, translateY, activeDrag);
 
     const previewDate = shiftTimedTaskDate(activeDrag.task.date, deltaDays, snappedDeltaMin);
     const s = parseTaipeiDateTime(previewDate.start);
@@ -1901,7 +1977,7 @@ function onPointerMove(e) {
       activeDrag.dropYmd = timeHit.ymd;
       activeDrag.dropStartMin = timeHit.minutes;
       timeHit.el?.classList.add("is-drop-target");
-      activeDrag.bar.style.transform = `translate(${dx}px, ${dy}px)`;
+      applyDragVisual(activeDrag.bar, dx, dy, activeDrag);
       const preview = toTimedDate(timeHit.ymd, timeHit.minutes, DEFAULT_TIMED_DURATION_MIN);
       const s = parseTaipeiDateTime(preview.start);
       const en = preview.end ? parseTaipeiDateTime(preview.end) : null;
@@ -1915,7 +1991,7 @@ function onPointerMove(e) {
     activeDrag.convertTo = null;
     const deltaDays = activeDrag.colWidth > 0 ? Math.round(dx / activeDrag.colWidth) : 0;
     activeDrag.deltaDays = deltaDays;
-    activeDrag.bar.style.transform = `translateX(${deltaDays * activeDrag.colWidth}px)`;
+    applyDragVisual(activeDrag.bar, deltaDays * activeDrag.colWidth, 0, activeDrag);
     const preview = shiftAllDayTaskDate(activeDrag.task.date, deltaDays);
     const text = preview.end
       ? `${formatShortMd(preview.start)}–${formatShortMd(preview.end)}`
@@ -1927,12 +2003,22 @@ function onPointerMove(e) {
 async function onPointerUp() {
   if (!activeDrag) return;
   const drag = activeDrag;
+  const wasArmed = drag.armed;
+  const wasMoved = drag.moved;
   cleanupDragListeners();
   hideDragTooltip();
   clearDropTargets();
 
-  if (!drag.moved) {
-    // 非拖曳：視為點擊
+  if (!wasMoved) {
+    if (wasArmed && drag.pointerType !== "mouse") {
+      // 觸控已進入拖移模式但沒移動：取消，不開編輯
+      const el = dragVisualEl(drag);
+      if (el) {
+        el.classList.remove("is-drag-armed", "is-dragging", "is-resizing");
+        el.style.transform = "";
+      }
+      return;
+    }
     if (drag.kind === "move-timed" || drag.kind === "move-allday") {
       suppressClickUntil = Date.now() + 250;
       openEditModal(drag.taskId);
@@ -1994,13 +2080,17 @@ async function onPointerUp() {
 
 function onPointerCancel() {
   if (!activeDrag) return;
+  const wasArmed = activeDrag.armed;
   cleanupDragListeners();
   hideDragTooltip();
   clearDropTargets();
-  render();
+  if (wasArmed) render();
 }
 
 function cleanupDragListeners() {
+  clearHoldTimer();
+  document.body.classList.remove("is-task-dragging");
+  window.removeEventListener("touchmove", preventTouchScroll);
   activeDrag = null;
   window.removeEventListener("pointermove", onPointerMove);
   window.removeEventListener("pointerup", onPointerUp);
@@ -2151,6 +2241,11 @@ $main.addEventListener("click", (e) => {
 
 // 拖曳 pointerdown 委派
 $main.addEventListener("pointerdown", startPointerInteraction);
+$main.addEventListener("contextmenu", (e) => {
+  if (e.target.closest("[data-event-task], [data-allday-drag], [data-resize-task]")) {
+    e.preventDefault();
+  }
+});
 
 // 清單篩選與設定變更委派
 $main.addEventListener("input", (e) => {
