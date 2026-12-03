@@ -45,6 +45,7 @@ const STORAGE = {
   groupBy: "np.groupBy",
 };
 
+const APP_VERSION = "1.0.9";
 const HOUR_HEIGHT = 52;
 const LONG_PRESS_MS = 500;
 const TOUCH_HOLD_SLOP_PX = 8;
@@ -1247,6 +1248,15 @@ function renderSettingsView() {
         ${connHtml}
       </div>
 
+      <div class="settings-card">
+        <h2>應用程式更新</h2>
+        <p class="settings-desc">目前版本 v${APP_VERSION}。開啟 App、回到前景時會自動檢查；若有新版會出現「有新版，點此更新」。強制重新載入只清除離線快取，不會刪除本機的 Worker 設定。</p>
+        <div class="settings-actions">
+          <button type="button" class="btn btn-primary" id="btn-check-update-settings">檢查更新</button>
+          <button type="button" class="btn btn-ghost" id="btn-force-reload">強制重新載入</button>
+        </div>
+      </div>
+
       <div class="security-box">
         <strong>金鑰與安全說明</strong>
         <ul>
@@ -2236,6 +2246,16 @@ $main.addEventListener("click", (e) => {
     const url = document.getElementById("set-worker-url")?.value || "";
     const key = document.getElementById("set-app-key")?.value || "";
     runConnectionTest(url, key);
+    return;
+  }
+
+  if (target.id === "btn-check-update-settings") {
+    checkForAppUpdate({ manual: true });
+    return;
+  }
+
+  if (target.id === "btn-force-reload") {
+    forceReloadApp();
   }
 });
 
@@ -2449,17 +2469,145 @@ setInterval(() => {
   }
 }, 60000);
 
-// 註冊 Service Worker（僅 https 或 localhost）
-if (
-  "serviceWorker" in navigator &&
-  (location.protocol === "https:" ||
-    location.hostname === "localhost" ||
-    location.hostname === "127.0.0.1")
-) {
-  window.addEventListener("load", () => {
-    navigator.serviceWorker.register("./sw.js").catch(() => {});
+/* ===== PWA 一鍵更新 ===== */
+const UPDATE_CHECK_INTERVAL_MS = 5 * 60 * 1000;
+
+function showUpdateBanner() {
+  const banner = document.getElementById("update-banner");
+  if (banner) banner.hidden = false;
+}
+
+async function waitForInstalled(reg) {
+  const worker = reg.installing;
+  if (!worker) return;
+  if (worker.state === "installed" || worker.state === "redundant") return;
+  await new Promise((resolve) => {
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed" || worker.state === "redundant") resolve();
+    });
   });
 }
+
+function watchForWaitingWorker(reg) {
+  const notifyIfWaiting = () => {
+    if (reg.waiting && navigator.serviceWorker.controller) {
+      showUpdateBanner();
+    }
+  };
+  notifyIfWaiting();
+  const track = (worker) => {
+    if (!worker) return;
+    worker.addEventListener("statechange", () => {
+      if (worker.state === "installed") notifyIfWaiting();
+    });
+  };
+  if (reg.installing) track(reg.installing);
+  if (reg.waiting) track(reg.waiting);
+  reg.addEventListener("updatefound", () => track(reg.installing));
+}
+
+async function applyWaitingUpdate(reg) {
+  if (!reg?.waiting) return false;
+  reg.waiting.postMessage("SKIP_WAITING");
+  return true;
+}
+
+async function checkForAppUpdate({ manual = false } = {}) {
+  if (!("serviceWorker" in navigator)) {
+    if (manual) showToast("此瀏覽器不支援離線更新檢查", "error");
+    return;
+  }
+  const reg = await navigator.serviceWorker.getRegistration();
+  if (!reg) {
+    if (manual) showToast(`已是最新版 v${APP_VERSION}`, "success");
+    return;
+  }
+  try {
+    await reg.update();
+    await waitForInstalled(reg);
+  } catch {
+    if (manual) showToast("檢查更新失敗，請稍後再試", "error");
+    return;
+  }
+  if (reg.waiting && navigator.serviceWorker.controller) {
+    showUpdateBanner();
+    return;
+  }
+  if (manual) showToast(`已是最新版 v${APP_VERSION}`, "success");
+}
+
+async function forceReloadApp() {
+  const ok = window.confirm("將清除離線快取並重新載入以取得最新版。本機資料與設定不會刪除。確定嗎？");
+  if (!ok) return;
+  try {
+    if ("serviceWorker" in navigator) {
+      const regs = await navigator.serviceWorker.getRegistrations();
+      await Promise.all(regs.map((r) => r.unregister()));
+    }
+    if (window.caches) {
+      const keys = await caches.keys();
+      await Promise.all(keys.map((k) => caches.delete(k)));
+    }
+  } finally {
+    location.reload();
+  }
+}
+
+function initServiceWorkerUpdates() {
+  if (
+    !("serviceWorker" in navigator) ||
+    !(
+      location.protocol === "https:" ||
+      location.hostname === "localhost" ||
+      location.hostname === "127.0.0.1"
+    )
+  ) {
+    return;
+  }
+
+  let reloading = false;
+  let readyController = Boolean(navigator.serviceWorker.controller);
+  navigator.serviceWorker.addEventListener("controllerchange", () => {
+    if (!readyController) {
+      readyController = true;
+      return;
+    }
+    if (reloading) return;
+    reloading = true;
+    location.reload();
+  });
+
+  const start = () => {
+    navigator.serviceWorker
+      .register("./sw.js", { updateViaCache: "none" })
+      .then((reg) => {
+        watchForWaitingWorker(reg);
+        if (reg.waiting && !navigator.serviceWorker.controller) {
+          reg.waiting.postMessage("SKIP_WAITING");
+        }
+        const requestUpdate = () => {
+          if (document.visibilityState === "visible") reg.update();
+        };
+        document.addEventListener("visibilitychange", requestUpdate);
+        setInterval(requestUpdate, UPDATE_CHECK_INTERVAL_MS);
+        reg.update();
+      })
+      .catch(() => {});
+  };
+
+  if (document.readyState === "complete") start();
+  else window.addEventListener("load", start);
+
+  document.getElementById("btn-check-update")?.addEventListener("click", () => {
+    checkForAppUpdate({ manual: true });
+  });
+  document.getElementById("update-banner")?.addEventListener("click", async () => {
+    const reg = await navigator.serviceWorker.getRegistration();
+    if (!(await applyWaitingUpdate(reg))) location.reload();
+  });
+}
+
+initServiceWorkerUpdates();
 
 /* ===== 啟動 ===== */
 function applyUrlPrefs() {

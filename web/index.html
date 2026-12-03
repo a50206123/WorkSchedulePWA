@@ -22,7 +22,7 @@
         <div class="brand">
           <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28">
           <h1 class="brand-title">工作排程</h1>
-          <span class="app-version" title="版本">v1.0.8</span>
+          <span class="app-version" id="app-version" title="版本">v1.0.9</span>
           <span id="demo-badge" class="demo-badge" hidden>示範資料</span>
         </div>
 
@@ -33,6 +33,7 @@
         </nav>
 
         <div class="topbar-actions">
+          <button type="button" id="btn-check-update" class="text-btn version-check-btn">檢查更新</button>
           <button type="button" id="btn-refresh" class="icon-btn" title="重新整理資料" aria-label="重新整理資料">
             <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
               <path d="M21 12a9 9 0 1 1-2.64-6.36" />
@@ -158,6 +159,8 @@
 
   <!-- 拖曳浮動時間提示 -->
   <div id="drag-tooltip" class="drag-tooltip tabular" hidden></div>
+
+  <button type="button" id="update-banner" class="update-banner" hidden>有新版，點此更新</button>
 
   <!-- 吐司訊息容器 -->
   <div id="toast-root" class="toast-root" aria-live="polite"></div>
