@@ -2234,3 +2234,42 @@ body.is-task-dragging .week-scroll-x {
     height: 88dvh;
   }
 }
+
+/* ===== 編輯任務視窗上方「已完成」按鈕 ===== */
+.modal-header-actions {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin-left: auto;
+}
+
+.btn-mark-done {
+  padding: 6px 12px;
+  border-radius: 999px;
+  border: 1px solid #16a34a;
+  background: #ffffff;
+  color: #15803d;
+  font-size: 13px;
+  font-weight: 700;
+  line-height: 1.2;
+  white-space: nowrap;
+  cursor: pointer;
+}
+
+.btn-mark-done:hover:not(:disabled) {
+  background: #dcfce7;
+}
+
+.btn-mark-done.is-done,
+.btn-mark-done.is-done:disabled {
+  background: #16a34a;
+  border-color: #16a34a;
+  color: #ffffff;
+  cursor: default;
+  opacity: 1;
+}
+
+.btn-mark-done:disabled:not(.is-done) {
+  opacity: 0.6;
+  cursor: wait;
+}

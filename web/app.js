@@ -45,13 +45,15 @@ const STORAGE = {
   groupBy: "np.groupBy",
 };
 
-const APP_VERSION = "1.0.10";
+const APP_VERSION = "1.0.11";
 const HOUR_HEIGHT = 52;
 const LONG_PRESS_MS = 500;
 const TOUCH_HOLD_SLOP_PX = 8;
 const MOUSE_DRAG_SLOP_PX = 6;
 const TOUCH_DRAG_SCALE = 1.04;
 const STATUS_ORDER = ["事件", "待辦", "等待中", "進行中", "完成"];
+// Notion「任務狀態」的完成群組選項名稱就是「完成」（schema 與示範資料一致）
+const DONE_STATUS = "完成";
 const STATUS_COLORS = {
   事件: "#dc2626",
   待辦: "#57534e",
@@ -1476,6 +1478,7 @@ function openCreateModal(prefill = {}) {
   $formError.hidden = true;
   $archiveConfirmBar.hidden = true;
   $modalEditActions.hidden = true;
+  syncMarkDoneButton(null);
   $btnSave.disabled = false;
   $btnSave.textContent = "新增";
 
@@ -1511,6 +1514,7 @@ function openEditModal(taskId) {
   $formError.hidden = true;
   $archiveConfirmBar.hidden = true;
   $modalEditActions.hidden = false;
+  syncMarkDoneButton(task);
   $btnSave.disabled = false;
   $btnSave.textContent = "儲存變更";
 
@@ -1550,6 +1554,47 @@ function openEditModal(taskId) {
 
   $taskModal.hidden = false;
   setTimeout(() => $fTitle.focus(), 20);
+}
+
+const $btnMarkDone = document.getElementById("btn-mark-done");
+
+function syncMarkDoneButton(task) {
+  if (!$btnMarkDone) return;
+  const isEdit = Boolean(task) && state.modal.mode === "edit";
+  $btnMarkDone.hidden = !isEdit;
+  if (!isEdit) return;
+  const done = task.status === DONE_STATUS;
+  $btnMarkDone.disabled = done || state.modal.saving;
+  $btnMarkDone.classList.toggle("is-done", done);
+  $btnMarkDone.textContent = done ? "✓ 已完成" : "已完成";
+  $btnMarkDone.setAttribute("aria-pressed", done ? "true" : "false");
+  $btnMarkDone.title = done ? "這項任務已經是「完成」" : "把任務狀態改成「完成」";
+}
+
+async function markTaskDone() {
+  if (state.modal.mode !== "edit" || !state.modal.taskId || state.modal.saving) return;
+  const taskId = state.modal.taskId;
+  const task = state.tasks.find((t) => t.id === taskId);
+  if (!task || task.status === DONE_STATUS) return;
+
+  state.modal.saving = true;
+  syncMarkDoneButton(task);
+  if ($btnMarkDone) $btnMarkDone.textContent = "更新中…";
+
+  try {
+    const client = getClient();
+    const res = await client.update(taskId, { status: DONE_STATUS });
+    const updated = res?.task ? res.task : { ...task, status: DONE_STATUS };
+    state.tasks = state.tasks.map((t) => (t.id === taskId ? updated : t));
+    state.modal.saving = false;
+    closeTaskModal();
+    render(); // shouldAutoScroll 維持 false，依既有規則保留捲動位置
+    showToast("已將任務標為完成", "success");
+  } catch (err) {
+    state.modal.saving = false;
+    syncMarkDoneButton(task);
+    showToast(`標記完成失敗：${formatApiError(err, err.status)}`, "error");
+  }
 }
 
 function closeTaskModal() {
@@ -2513,6 +2558,7 @@ $casePickerList?.addEventListener("click", (e) => {
   chooseCaseFromPicker(item.getAttribute("data-pick-case") || "");
 });
 
+$btnMarkDone?.addEventListener("click", () => markTaskDone());
 $modalClose.addEventListener("click", closeTaskModal);
 $btnCancel.addEventListener("click", closeTaskModal);
 $taskModal.addEventListener("click", (e) => {
