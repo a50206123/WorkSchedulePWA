@@ -45,7 +45,7 @@ const STORAGE = {
   groupBy: "np.groupBy",
 };
 
-const APP_VERSION = "1.0.9";
+const APP_VERSION = "1.0.10";
 const HOUR_HEIGHT = 52;
 const LONG_PRESS_MS = 500;
 const TOUCH_HOLD_SLOP_PX = 8;
@@ -1314,6 +1314,120 @@ async function runConnectionTest(urlInput, keyInput) {
   renderSettingsView();
 }
 
+const NONE_CASE_LABEL = "未分類（無案件）";
+
+function getCaseChoices(selectedCaseId = "") {
+  const cases = [...getSchemaCases()];
+  if (selectedCaseId && !cases.some((c) => c.id === selectedCaseId)) {
+    const fallbackTask = state.tasks.find((t) => t.caseId === selectedCaseId);
+    cases.push({
+      id: selectedCaseId,
+      title: fallbackTask?.caseTitle || "目前案件",
+    });
+  }
+  return cases;
+}
+
+function caseSearchText(c) {
+  // Case List 的標題欄就是「案件編號」，Worker 目前只回傳 title；
+  // 若之後多帶名稱／案號欄位，一併納入比對。
+  return [c.title, c.name, c.caseName, c.caseNumber, c.number, c.code]
+    .filter((v) => typeof v === "string" && v.trim())
+    .join(" ");
+}
+
+function normalizeCaseQuery(s) {
+  return String(s || "")
+    .normalize("NFKC")
+    .toLowerCase()
+    .trim();
+}
+
+function caseMatchesQuery(c, query) {
+  const q = normalizeCaseQuery(query);
+  if (!q) return true;
+  const hay = normalizeCaseQuery(caseSearchText(c));
+  return q.split(/\s+/).every((token) => hay.includes(token));
+}
+
+function selectedFormCaseId() {
+  return $fCase?.value || "";
+}
+
+function caseTitleById(caseId) {
+  if (!caseId) return NONE_CASE_LABEL;
+  const found = getCaseChoices(caseId).find((c) => c.id === caseId);
+  return found?.title || "目前案件";
+}
+
+function setFormCase(caseId) {
+  if ($fCase) $fCase.value = caseId || "";
+  const label = document.getElementById("case-picker-label");
+  if (label) {
+    label.textContent = caseId ? caseTitleById(caseId) : NONE_CASE_LABEL;
+    label.classList.toggle("is-empty", !caseId);
+  }
+}
+
+function isCasePickerOpen() {
+  const el = document.getElementById("case-picker");
+  return !!(el && !el.hidden);
+}
+
+function renderCasePickerList(query = "") {
+  const list = document.getElementById("case-picker-list");
+  if (!list) return;
+  const selected = selectedFormCaseId();
+  const cases = getCaseChoices(selected).filter((c) => caseMatchesQuery(c, query));
+  const noneMatches = caseMatchesQuery({ title: NONE_CASE_LABEL }, query);
+
+  const rows = [];
+  if (noneMatches) {
+    const isSel = !selected;
+    rows.push(`
+      <button type="button" class="case-picker-item ${isSel ? "is-selected" : ""}" role="option" aria-selected="${isSel}" data-pick-case="">
+        <span class="case-picker-item-title">${NONE_CASE_LABEL}</span>
+        ${isSel ? `<span class="case-picker-check" aria-hidden="true">✓</span>` : ""}
+      </button>
+    `);
+  }
+  for (const c of cases) {
+    const isSel = c.id === selected;
+    rows.push(`
+      <button type="button" class="case-picker-item ${isSel ? "is-selected" : ""}" role="option" aria-selected="${isSel}" data-pick-case="${escapeHtml(c.id)}">
+        <span class="case-picker-item-title">${escapeHtml(c.title || "未命名案件")}</span>
+        ${isSel ? `<span class="case-picker-check" aria-hidden="true">✓</span>` : ""}
+      </button>
+    `);
+  }
+  if (!rows.length) {
+    list.innerHTML = `<p class="case-picker-empty">找不到符合的案件</p>`;
+    return;
+  }
+  list.innerHTML = rows.join("");
+}
+
+function openCasePicker() {
+  const picker = document.getElementById("case-picker");
+  const search = document.getElementById("case-picker-search");
+  if (!picker || !search) return;
+  search.value = "";
+  renderCasePickerList("");
+  picker.hidden = false;
+  // iOS 只在使用者手勢的同步呼叫中聚焦才會叫出鍵盤
+  search.focus({ preventScroll: true });
+}
+
+function closeCasePicker() {
+  const picker = document.getElementById("case-picker");
+  if (picker) picker.hidden = true;
+}
+
+function chooseCaseFromPicker(caseId) {
+  setFormCase(caseId || "");
+  closeCasePicker();
+}
+
 /* ===== 4. 任務新增 / 編輯表單 ===== */
 function populateFormSelects(selectedStatus, selectedCaseId) {
   const statuses = getOrderedStatusNames();
@@ -1324,23 +1438,7 @@ function populateFormSelects(selectedStatus, selectedCaseId) {
     )
     .join("");
 
-  const cases = getSchemaCases();
-  const options = [`<option value="">未分類（無案件）</option>`];
-  let matched = !selectedCaseId;
-  for (const c of cases) {
-    const isSel = c.id === selectedCaseId;
-    if (isSel) matched = true;
-    options.push(
-      `<option value="${escapeHtml(c.id)}" ${isSel ? "selected" : ""}>${escapeHtml(c.title)}</option>`
-    );
-  }
-  if (!matched && selectedCaseId) {
-    const fallbackTask = state.tasks.find((t) => t.caseId === selectedCaseId);
-    options.push(
-      `<option value="${escapeHtml(selectedCaseId)}" selected>${escapeHtml(fallbackTask?.caseTitle || "目前案件")}</option>`
-    );
-  }
-  $fCase.innerHTML = options.join("");
+  setFormCase(selectedCaseId || "");
 }
 
 function syncAllDayVisibility() {
@@ -1456,6 +1554,7 @@ function openEditModal(taskId) {
 
 function closeTaskModal() {
   if (state.modal.saving) return;
+  closeCasePicker();
   state.modal.open = false;
   $taskModal.hidden = true;
   $archiveConfirmBar.hidden = true;
@@ -2384,6 +2483,36 @@ $main.addEventListener("submit", async (e) => {
 
 // 任務表單互動
 $taskForm.addEventListener("submit", handleTaskFormSubmit);
+const $btnPickCase = document.getElementById("btn-pick-case");
+const $casePicker = document.getElementById("case-picker");
+const $casePickerSearch = document.getElementById("case-picker-search");
+const $casePickerList = document.getElementById("case-picker-list");
+
+$btnPickCase?.addEventListener("click", () => openCasePicker());
+document.getElementById("case-picker-close")?.addEventListener("click", () => closeCasePicker());
+document.getElementById("case-picker-cancel")?.addEventListener("click", () => closeCasePicker());
+document.getElementById("case-picker-clear")?.addEventListener("click", () => chooseCaseFromPicker(""));
+$casePicker?.addEventListener("click", (e) => {
+  if (e.target === $casePicker) closeCasePicker();
+});
+$casePickerSearch?.addEventListener("input", () => {
+  renderCasePickerList($casePickerSearch.value);
+});
+$casePickerSearch?.addEventListener("keydown", (e) => {
+  if (e.key !== "Enter") return;
+  e.preventDefault();
+  const items = [...($casePickerList?.querySelectorAll("[data-pick-case]") || [])];
+  const hasQuery = Boolean($casePickerSearch.value.trim());
+  const first = hasQuery ? items.find((el) => el.getAttribute("data-pick-case")) || items[0] : null;
+  if (!first) return;
+  if (first) chooseCaseFromPicker(first.getAttribute("data-pick-case") || "");
+});
+$casePickerList?.addEventListener("click", (e) => {
+  const item = e.target.closest("[data-pick-case]");
+  if (!item) return;
+  chooseCaseFromPicker(item.getAttribute("data-pick-case") || "");
+});
+
 $modalClose.addEventListener("click", closeTaskModal);
 $btnCancel.addEventListener("click", closeTaskModal);
 $taskModal.addEventListener("click", (e) => {
@@ -2451,10 +2580,11 @@ $daySheetGoto.addEventListener("click", () => {
   setRange("day");
 });
 
-// Esc 關閉彈窗
+// Esc 關閉彈窗（選擇案件視窗優先，避免連帶關掉任務表單）
 window.addEventListener("keydown", (e) => {
   if (e.key === "Escape") {
-    if (!$daySheet.hidden) closeDaySheet();
+    if (isCasePickerOpen()) closeCasePicker();
+    else if (!$daySheet.hidden) closeDaySheet();
     else if (state.modal.open) closeTaskModal();
   }
 });

@@ -22,7 +22,7 @@
         <div class="brand">
           <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28">
           <h1 class="brand-title">工作排程</h1>
-          <span class="app-version" id="app-version" title="版本">v1.0.9</span>
+          <span class="app-version" id="app-version" title="版本">v1.0.10</span>
           <span id="demo-badge" class="demo-badge" hidden>示範資料</span>
         </div>
 
@@ -76,8 +76,12 @@
             <select id="f-status" name="status" class="input"></select>
           </div>
           <div class="field">
-            <label for="f-case" class="field-label">案件（Case List）</label>
-            <select id="f-case" name="caseId" class="input"></select>
+            <span class="field-label" id="f-case-label">案件（Case List）</span>
+            <input type="hidden" id="f-case" name="caseId" value="">
+            <button type="button" id="btn-pick-case" class="input case-picker-trigger" aria-haspopup="dialog" aria-controls="case-picker">
+              <span id="case-picker-label" class="case-picker-current">未分類（無案件）</span>
+              <span class="case-picker-caret" aria-hidden="true">▾</span>
+            </button>
           </div>
         </div>
 
@@ -153,6 +157,30 @@
       <div class="modal-footer">
         <button type="button" id="day-sheet-add" class="btn btn-ghost btn-sm">＋ 新增當日任務</button>
         <button type="button" id="day-sheet-goto" class="btn btn-primary btn-sm">前往該日時間軸</button>
+      </div>
+    </div>
+  </div>
+
+
+  <!-- 選擇案件（可搜尋） -->
+  <div id="case-picker" class="modal-backdrop case-picker-backdrop" hidden role="dialog" aria-modal="true" aria-labelledby="case-picker-title">
+    <div class="modal-panel case-picker-panel">
+      <div class="modal-header">
+        <h2 id="case-picker-title" class="modal-title">選擇案件</h2>
+        <button type="button" class="icon-btn" id="case-picker-close" aria-label="關閉選擇案件">
+          <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true">
+            <line x1="18" y1="6" x2="6" y2="18" />
+            <line x1="6" y1="6" x2="18" y2="18" />
+          </svg>
+        </button>
+      </div>
+      <div class="case-picker-toolbar">
+        <input type="search" id="case-picker-search" class="case-picker-search" placeholder="搜尋案件名稱或案號" autocomplete="off" autocorrect="off" autocapitalize="off" spellcheck="false" enterkeyhint="search" aria-label="搜尋案件名稱或案號">
+      </div>
+      <div id="case-picker-list" class="case-picker-list" role="listbox" aria-label="案件清單"></div>
+      <div class="modal-footer">
+        <button type="button" id="case-picker-clear" class="btn btn-ghost">清除選擇</button>
+        <button type="button" id="case-picker-cancel" class="btn btn-ghost">取消</button>
       </div>
     </div>
   </div>
