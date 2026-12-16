@@ -2273,3 +2273,66 @@ body.is-task-dragging .week-scroll-x {
   opacity: 0.6;
   cursor: wait;
 }
+
+/* ===== 時長快捷（v1.0.12）===== */
+.duration-quick {
+  margin: 0 0 8px;
+}
+
+.duration-quick-label {
+  display: block;
+  margin-bottom: 6px;
+}
+
+.duration-quick-row {
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  gap: 6px;
+}
+
+.duration-quick-btn {
+  min-height: 40px;
+  min-width: 36px;
+  padding: 6px 2px;
+  border: 1px solid var(--border-strong);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+  color: var(--text);
+  font-size: 13px;
+  font-weight: 600;
+  white-space: nowrap;
+  touch-action: manipulation;
+  -webkit-tap-highlight-color: transparent;
+  transition: background 0.15s, border-color 0.15s, color 0.15s;
+}
+
+.duration-quick-btn:hover {
+  background: var(--surface-hover);
+}
+
+.duration-quick-btn.is-active {
+  background: var(--accent);
+  border-color: var(--accent);
+  color: #ffffff;
+}
+
+.duration-quick-btn:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: 2px;
+}
+
+.duration-quick-note {
+  margin: 6px 0 0;
+  font-size: 11px;
+  color: var(--accent);
+}
+
+@media (max-width: 360px) {
+  .duration-quick-row {
+    gap: 4px;
+  }
+
+  .duration-quick-btn {
+    font-size: 12px;
+  }
+}

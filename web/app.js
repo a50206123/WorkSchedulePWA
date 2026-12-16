@@ -13,6 +13,7 @@ import {
   formatTaipeiIso,
   parseTaipeiDateTime,
   minutesToHm,
+  hmToMinutes,
   snapMinutes,
   clipTimedTaskToDay,
   layoutDaySegments,
@@ -45,7 +46,7 @@ const STORAGE = {
   groupBy: "np.groupBy",
 };
 
-const APP_VERSION = "1.0.11";
+const APP_VERSION = "1.0.12";
 const HOUR_HEIGHT = 52;
 const LONG_PRESS_MS = 500;
 const TOUCH_HOLD_SLOP_PX = 8;
@@ -1465,6 +1466,127 @@ function applyEndConstraints() {
   if ($fEndTime.value !== next.endTime) $fEndTime.value = next.endTime;
 }
 
+/* ===== 時長快捷（v1.0.12）===== */
+const QUICK_DURATIONS_MIN = [30, 60, 90, 120, 180, 240];
+const $durationQuick = document.getElementById("duration-quick");
+const $durationQuickNote = document.getElementById("duration-quick-note");
+// 使用者按下的時長快捷（分鐘）；null 表示沒有啟用，改開始時間時不自動移動結束時間
+let quickDurationActive = null;
+
+function pad2(n) {
+  return String(n).padStart(2, "0");
+}
+
+/** 表單目前的時長（分鐘）；整天、缺開始／結束時間時回傳 null */
+function currentFormDurationMin() {
+  if ($fAllDay.checked) return null;
+  const sd = $fStartDate.value.trim();
+  const st = $fStartTime.value.trim();
+  const et = $fEndTime.value.trim();
+  if (!sd || !st || !et) return null;
+  const ed = $fEndDate.value.trim() || sd;
+  const startMs = new Date(formatTaipeiIso(sd, st)).getTime();
+  const endMs = new Date(formatTaipeiIso(ed, et)).getTime();
+  if (Number.isNaN(startMs) || Number.isNaN(endMs)) return null;
+  return Math.round((endMs - startMs) / 60000);
+}
+
+function syncDurationQuickButtons() {
+  if (!$durationQuick) return;
+  const cur = currentFormDurationMin();
+  for (const btn of $durationQuick.querySelectorAll("[data-duration-min]")) {
+    const on = cur !== null && Number(btn.dataset.durationMin) === cur;
+    btn.classList.toggle("is-active", on);
+    btn.setAttribute("aria-pressed", on ? "true" : "false");
+  }
+}
+
+function setDurationQuickNote(text) {
+  if (!$durationQuickNote) return;
+  $durationQuickNote.textContent = text || "";
+  $durationQuickNote.hidden = !text;
+}
+
+function resetDurationQuick() {
+  quickDurationActive = null;
+  setDurationQuickNote("");
+  syncDurationQuickButtons();
+}
+
+/** 沒有開始時間時的預設：與表單其他地方一致，用 09:00 */
+function ensureTimedStartForQuick() {
+  if ($fAllDay.checked) {
+    $fAllDay.checked = false;
+    syncAllDayVisibility();
+  }
+  if (!$fStartDate.value) {
+    $fStartDate.value = state.focusDate || getTaipeiTodayYmd();
+  }
+  if (!$fStartTime.value) {
+    $fStartTime.value = "09:00";
+  }
+}
+
+/** 結束 = 開始 + 時長；跨午夜時結束日期自動加一天（沿用點時間格新增的做法） */
+function writeEndFromQuickDuration(minutes) {
+  const sd = $fStartDate.value.trim();
+  const st = $fStartTime.value.trim();
+  if (!sd || !st) return;
+  const endTotal = hmToMinutes(st) + minutes;
+  const dayOffset = Math.floor(endTotal / 1440);
+  const endMin = endTotal - dayOffset * 1440;
+  $fEndDate.value = dayOffset > 0 ? addDaysYmd(sd, dayOffset) : sd;
+  $fEndTime.value = pad2(Math.floor(endMin / 60)) + ":" + pad2(endMin % 60);
+}
+
+function applyQuickDuration(minutes) {
+  if (!QUICK_DURATIONS_MIN.includes(minutes)) return;
+  ensureTimedStartForQuick();
+  writeEndFromQuickDuration(minutes);
+  quickDurationActive = minutes;
+  applyEndConstraints();
+  syncDurationQuickButtons();
+  const crosses = ($fEndDate.value || "") !== $fStartDate.value;
+  setDurationQuickNote(
+    "已設定 " + $fStartTime.value + "–" + $fEndTime.value + (crosses ? "（跨日，結束日期為隔天）" : "")
+  );
+}
+
+$durationQuick?.addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-duration-min]");
+  if (!btn) return;
+  applyQuickDuration(Number(btn.dataset.durationMin));
+});
+
+function onStartFieldChanged() {
+  if (quickDurationActive !== null && !$fAllDay.checked && $fStartDate.value && $fStartTime.value) {
+    writeEndFromQuickDuration(quickDurationActive);
+  }
+  applyEndConstraints();
+  setDurationQuickNote("");
+  syncDurationQuickButtons();
+}
+
+function onEndFieldChanged() {
+  applyEndConstraints();
+  if (quickDurationActive !== null && currentFormDurationMin() !== quickDurationActive) {
+    quickDurationActive = null;
+  }
+  setDurationQuickNote("");
+  syncDurationQuickButtons();
+}
+
+function isTextEntryTarget(el) {
+  if (!el || !el.tagName) return false;
+  const tag = el.tagName.toUpperCase();
+  if (tag === "TEXTAREA" || tag === "SELECT" || el.isContentEditable) return true;
+  if (tag === "INPUT") {
+    const type = (el.getAttribute("type") || "text").toLowerCase();
+    return !["button", "submit", "reset", "checkbox", "radio"].includes(type);
+  }
+  return false;
+}
+
 function openCreateModal(prefill = {}) {
   state.modal = {
     open: true,
@@ -1493,6 +1615,7 @@ function openCreateModal(prefill = {}) {
   $fEndTime.value = prefill.endTime || "";
   syncAllDayVisibility();
   applyEndConstraints();
+  resetDurationQuick();
 
   $taskModal.hidden = false;
   setTimeout(() => $fTitle.focus(), 20);
@@ -1551,6 +1674,7 @@ function openEditModal(taskId) {
   }
   syncAllDayVisibility();
   applyEndConstraints();
+  resetDurationQuick();
 
   $taskModal.hidden = false;
   setTimeout(() => $fTitle.focus(), 20);
@@ -2574,13 +2698,20 @@ $fAllDay.addEventListener("change", () => {
     $fEndDate.value = $fStartDate.value;
     $fEndTime.value = "10:00";
   }
+  quickDurationActive = null;
+  setDurationQuickNote("");
   syncAllDayVisibility();
   applyEndConstraints();
+  syncDurationQuickButtons();
 });
 
-for (const el of [$fStartDate, $fStartTime, $fEndDate, $fEndTime]) {
-  el.addEventListener("change", applyEndConstraints);
-  el.addEventListener("input", applyEndConstraints);
+for (const el of [$fStartDate, $fStartTime]) {
+  el.addEventListener("change", onStartFieldChanged);
+  el.addEventListener("input", onStartFieldChanged);
+}
+for (const el of [$fEndDate, $fEndTime]) {
+  el.addEventListener("change", onEndFieldChanged);
+  el.addEventListener("input", onEndFieldChanged);
 }
 
 $btnClearDate.addEventListener("click", () => {
@@ -2589,6 +2720,7 @@ $btnClearDate.addEventListener("click", () => {
   $fStartTime.value = "";
   $fEndDate.value = "";
   $fEndTime.value = "";
+  resetDurationQuick();
   syncAllDayVisibility();
   applyEndConstraints();
 });
@@ -2624,6 +2756,19 @@ $daySheetGoto.addEventListener("click", () => {
   closeDaySheet();
   state.focusDate = ymd;
   setRange("day");
+});
+
+// 電腦鍵盤 1–6：任務表單開啟、且焦點不在文字輸入欄時，選擇時長快捷
+window.addEventListener("keydown", (e) => {
+  if (!state.modal.open || $taskModal.hidden) return;
+  if (typeof isCasePickerOpen === "function" && isCasePickerOpen()) return;
+  if (!$daySheet.hidden) return;
+  if (e.ctrlKey || e.metaKey || e.altKey || e.isComposing) return;
+  if (isTextEntryTarget(e.target)) return;
+  const idx = ["1", "2", "3", "4", "5", "6"].indexOf(e.key);
+  if (idx < 0) return;
+  e.preventDefault();
+  applyQuickDuration(QUICK_DURATIONS_MIN[idx]);
 });
 
 // Esc 關閉彈窗（選擇案件視窗優先，避免連帶關掉任務表單）

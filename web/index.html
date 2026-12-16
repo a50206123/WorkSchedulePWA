@@ -22,7 +22,7 @@
         <div class="brand">
           <img src="./icons/icon.svg" alt="" class="brand-icon" width="28" height="28">
           <h1 class="brand-title">工作排程</h1>
-          <span class="app-version" id="app-version" title="版本">v1.0.11</span>
+          <span class="app-version" id="app-version" title="版本">v1.0.12</span>
           <span id="demo-badge" class="demo-badge" hidden>示範資料</span>
         </div>
 
@@ -117,6 +117,19 @@
               <label for="f-end-time" class="field-label">結束時間</label>
               <input type="time" id="f-end-time" name="endTime" class="input tabular" step="900">
             </div>
+          </div>
+
+          <div class="duration-quick" id="duration-quick">
+            <span class="field-label duration-quick-label" id="duration-quick-label">時長快捷</span>
+            <div class="duration-quick-row" role="group" aria-labelledby="duration-quick-label">
+              <button type="button" class="duration-quick-btn" data-duration-min="30" aria-pressed="false" title="30 分鐘（快速鍵 1）">30分</button>
+              <button type="button" class="duration-quick-btn" data-duration-min="60" aria-pressed="false" title="1 小時（快速鍵 2）">1hr</button>
+              <button type="button" class="duration-quick-btn" data-duration-min="90" aria-pressed="false" title="1.5 小時（快速鍵 3）">1.5hr</button>
+              <button type="button" class="duration-quick-btn" data-duration-min="120" aria-pressed="false" title="2 小時（快速鍵 4）">2hr</button>
+              <button type="button" class="duration-quick-btn" data-duration-min="180" aria-pressed="false" title="3 小時（快速鍵 5）">3hr</button>
+              <button type="button" class="duration-quick-btn" data-duration-min="240" aria-pressed="false" title="4 小時（快速鍵 6）">4hr</button>
+            </div>
+            <p class="duration-quick-note" id="duration-quick-note" aria-live="polite" hidden></p>
           </div>
 
           <p class="field-hint">時區固定為台北時間（Asia/Taipei）。留空開始日期表示無排程日期，只會出現在清單。</p>
