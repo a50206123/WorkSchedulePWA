@@ -19,6 +19,7 @@ import {
   layoutDaySegments,
   getAllDayTasksForDate,
   layoutAllDayWeek,
+  collectCasesInYmdRange,
   shiftTimedTaskDate,
   resizeTimedTaskDate,
   shiftAllDayTaskDate,
@@ -46,7 +47,7 @@ const STORAGE = {
   groupBy: "np.groupBy",
 };
 
-const APP_VERSION = "1.0.12";
+const APP_VERSION = "1.0.13";
 const HOUR_HEIGHT = 52;
 const LONG_PRESS_MS = 500;
 const TOUCH_HOLD_SLOP_PX = 8;
@@ -551,6 +552,31 @@ function autoScrollTimeline() {
   }
 }
 
+function buildRangeCasesNoticeHtml(datedTasks, startYmd, endYmd, rangeKind) {
+  const cases = collectCasesInYmdRange(datedTasks, startYmd, endYmd);
+  const scopeLabel = rangeKind === "week" ? "本週" : "今日";
+  if (!cases.length) {
+    return `<div class="range-cases-notice is-empty" role="status"><span>${scopeLabel}無關聯案件</span></div>`;
+  }
+
+  const chips = cases
+    .map((c) => {
+      const title = c.title || "未知案件";
+      return `<span class="range-case-chip" title="${escapeHtml(`${title}：${c.taskCount} 項任務`)}"><span class="range-case-title">${escapeHtml(title)}</span><span class="range-case-count tabular">${c.taskCount}</span></span>`;
+    })
+    .join("");
+
+  return `
+    <div class="range-cases-notice" role="status">
+      <div class="range-cases-head">
+        <span class="range-cases-label">${scopeLabel}案件</span>
+        <span class="range-cases-meta tabular">${cases.length} 案</span>
+      </div>
+      <div class="range-cases-list">${chips}</div>
+    </div>
+  `;
+}
+
 function buildOverlapBannerHtml(overlapClusters, showDayLabel) {
   if (!overlapClusters.length) return "";
   const rows = overlapClusters
@@ -673,6 +699,7 @@ function buildDayViewHtml(datedTasks, dayYmd) {
     allDayTasks.length >= 2
       ? `<div class="allday-notice"><span>今日有 <strong class="tabular">${allDayTasks.length}</strong> 項整天行程，已並列於上方整天列。</span></div>`
       : "";
+  const rangeCasesNotice = buildRangeCasesNoticeHtml(datedTasks, dayYmd, dayYmd, "day");
 
   const allDayChips = allDayTasks.length
     ? allDayTasks
@@ -697,6 +724,7 @@ function buildDayViewHtml(datedTasks, dayYmd) {
   return `
     ${overlapBanner}
     ${allDayNotice}
+    ${rangeCasesNotice}
     <div class="calendar-card day-view">
       <div class="calendar-vscroll time-scroll">
       <div class="allday-strip">
@@ -743,6 +771,12 @@ function buildWeekViewHtml(datedTasks, weekYmds) {
         .map((x) => `${formatShortMdWd(x.ymd)} 有 ${x.count} 項`)
         .join("、")}。</span></div>`
     : "";
+  const rangeCasesNotice = buildRangeCasesNoticeHtml(
+    datedTasks,
+    weekYmds[0],
+    weekYmds[weekYmds.length - 1],
+    "week"
+  );
 
   const headerCells = weekYmds
     .map((ymd, idx) => {
@@ -810,6 +844,7 @@ function buildWeekViewHtml(datedTasks, weekYmds) {
   return `
     ${buildOverlapBannerHtml(allOverlapClusters, true)}
     ${allDayNotice}
+    ${rangeCasesNotice}
     <div class="calendar-card week-view">
       <div class="calendar-vscroll time-scroll">
         <div class="week-frame">
