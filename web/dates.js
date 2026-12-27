@@ -332,6 +332,55 @@ export function layoutDaySegments(rawSegments) {
   return { items, overlapClusters };
 }
 
+/**
+ * 判斷任務是否與閉區間 [startYmd, endYmd] 有交集。
+ * 整天任務依包含結束日；有時段任務依台北日裁切（含跨夜、跨日）。
+ */
+export function taskOverlapsYmdRange(task, startYmd, endYmd) {
+  if (!task || !task.date || !task.date.start || !startYmd || !endYmd) return false;
+  if (startYmd > endYmd) return false;
+
+  if (!task.date.hasTime) {
+    const tStart = task.date.start.slice(0, 10);
+    const tEnd = task.date.end ? task.date.end.slice(0, 10) : tStart;
+    return tStart <= endYmd && tEnd >= startYmd;
+  }
+
+  let cursor = startYmd;
+  while (cursor <= endYmd) {
+    if (clipTimedTaskToDay(task, cursor)) return true;
+    cursor = addDaysYmd(cursor, 1);
+  }
+  return false;
+}
+
+/**
+ * 統計區間內任務所關聯的案件（去重）。
+ * 回傳 [{ id, title, taskCount }]，任務數多者優先，其次依案件名稱。
+ */
+export function collectCasesInYmdRange(tasks, startYmd, endYmd) {
+  const map = new Map();
+  for (const task of tasks || []) {
+    if (!task || !task.caseId) continue;
+    if (!taskOverlapsYmdRange(task, startYmd, endYmd)) continue;
+    const existing = map.get(task.caseId);
+    if (existing) {
+      existing.taskCount += 1;
+      if (!existing.title && task.caseTitle) existing.title = task.caseTitle;
+    } else {
+      map.set(task.caseId, {
+        id: task.caseId,
+        title: task.caseTitle || "未知案件",
+        taskCount: 1,
+      });
+    }
+  }
+  return [...map.values()].sort((a, b) => {
+    if (b.taskCount !== a.taskCount) return b.taskCount - a.taskCount;
+    return String(a.title || "").localeCompare(String(b.title || ""), "zh-Hant");
+  });
+}
+
 /** 判斷整天任務是否涵蓋特定日期（Notion 結束日為包含） */
 export function isAllDayOnDate(task, dayYmd) {
   if (!task || !task.date || task.date.hasTime || !task.date.start) return false;

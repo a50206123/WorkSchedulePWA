@@ -6,6 +6,8 @@ import {
   layoutDaySegments,
   getAllDayTasksForDate,
   layoutAllDayWeek,
+  taskOverlapsYmdRange,
+  collectCasesInYmdRange,
   getWeekYmds,
   getMonthWeeks,
   monIndexOfYmd,
@@ -114,6 +116,41 @@ test("整天改為時段：15 分鐘對齊、預設 1 小時，跨午夜加一�
 
 test("時段改為整天：單日 end 為 null", () => {
   assert.deepEqual(toAllDayDate("2026-11-24"), { start: "2026-11-24", end: null, hasTime: false });
+});
+
+test("區間案件列表：日／週去重、跨日納入、無案件任務略過", () => {
+  const t1 = addDays(TODAY, 1);
+  const t2 = addDays(TODAY, 2);
+  const week = getWeekYmds(TODAY);
+
+  assert.equal(taskOverlapsYmdRange(byId["demo-1"], TODAY, TODAY), true);
+  assert.equal(taskOverlapsYmdRange(byId["demo-5"], TODAY, TODAY), false);
+  assert.equal(taskOverlapsYmdRange(byId["demo-5"], t1, t2), true);
+  assert.equal(taskOverlapsYmdRange(byId["demo-14"], TODAY, TODAY), true);
+  assert.equal(taskOverlapsYmdRange(byId["demo-14"], t1, t1), true);
+  assert.equal(taskOverlapsYmdRange(byId["demo-9"], TODAY, TODAY), false);
+  assert.equal(taskOverlapsYmdRange(byId["demo-10"], TODAY, week[6]), false);
+
+  const dayCases = collectCasesInYmdRange(tasks, TODAY, TODAY);
+  assert.deepEqual(
+    dayCases.map((c) => [c.id, c.taskCount]),
+    [
+      ["demo-case-a", 3],
+      ["demo-case-internal", 2],
+      ["demo-case-b", 1],
+    ]
+  );
+  assert.equal(dayCases.find((c) => c.id === "demo-case-a").title, "示範案件甲");
+
+  const weekCases = collectCasesInYmdRange(tasks, week[0], week[6]);
+  const weekById = Object.fromEntries(weekCases.map((c) => [c.id, c]));
+  assert.ok(weekById["demo-case-a"].taskCount >= 4);
+  assert.ok(weekById["demo-case-b"].taskCount >= 2);
+  assert.ok(weekById["demo-case-internal"].taskCount >= 3);
+  assert.equal(weekCases.length, 3);
+
+  const empty = collectCasesInYmdRange(tasks, addDays(TODAY, 20), addDays(TODAY, 20));
+  assert.deepEqual(empty, []);
 });
 
 test("表單結束不得早於開始：自動調成等於開始，並在送出前驗證", () => {
